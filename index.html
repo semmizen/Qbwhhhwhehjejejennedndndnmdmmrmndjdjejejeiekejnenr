@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>DUMP TOOL</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0a0a0a;color:#0f0;font-family:'Courier New',monospace;padding:18px;margin:0}
+.container{max-width:1400px;margin:0 auto}
+.top-bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.top-bar input{flex:4;background:#111;border:1px solid #0f0;color:#0f0;padding:12px;font-family:monospace}
+.top-bar button{background:#111;border:1px solid #0f0;color:#0f0;padding:12px 18px;cursor:pointer;font-weight:bold}
+.danger{border-color:#f55;color:#f88}
+.warning{border-color:#fa3;color:#fa3}
+.queue-panel{background:#030303;border:1px solid #2a5a2a;padding:12px;margin-bottom:20px}
+.queue-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px}
+.batch-actions{display:flex;gap:8px}
+.batch-actions button{background:#1a2a1a;border:1px solid #3a8a3a;padding:5px 12px;font-size:11px;cursor:pointer;color:#0f0}
+.link-scroll{max-height:340px;overflow:auto}
+.link-item{background:#0f0f0f;border-left:3px solid #0f0;padding:8px;margin-bottom:8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.link-check{width:24px;text-align:center}
+.link-check input{width:18px;height:18px;cursor:pointer;accent-color:#0f0}
+.link-url{flex:3;font-size:12px;word-break:break-all;color:#8f8}
+.link-size{min-width:70px;font-size:10px;color:#6a6}
+.link-buttons{display:flex;gap:5px}
+.link-buttons button{background:#1a1a1a;border:1px solid #3a6a3a;color:#0f0;padding:3px 10px;font-size:10px;cursor:pointer}
+.preview-area{margin-top:12px}
+.preview{background:#020202;border:1px solid #2a5a2a;padding:14px;white-space:pre-wrap;word-break:break-all;font-size:12px;min-height:280px;max-height:420px;overflow:auto;font-family:monospace}
+.status{background:#0c1c0c;padding:8px;margin-top:15px;font-size:12px;border-left:3px solid #0f0}
+select,button{cursor:pointer}
+</style>
+</head>
+<body>
+<div class="container">
+<div style="margin-bottom:12px"><strong>▸ DUMP ENGINE v3</strong> <span style="color:#aaa">| download all | chọn nhiều link | download riêng từng cái</span></div>
+
+<div class="top-bar">
+<input type="text" id="urlInput" placeholder="https://example.com  hoặc nhiều link cách space / xuống dòng" value="https://raw.githubusercontent.com/jquery/jquery/main/README.md">
+<button id="dumpBtn">⚡ DUMP (tự nhận inf link)</button>
+<button id="clearPreviewBtn" class="warning">🗑 XÓA PREVIEW</button>
+<button id="resetQueueBtn" class="danger">⟳ RESET QUEUE</button>
+</div>
+
+<div class="queue-panel">
+<div class="queue-header">
+<span>📋 QUEUE LINK (<span id="queueCount">0</span>)</span>
+<div class="batch-actions">
+<button id="selectAllBtn">☑ CHỌN TẤT CẢ</button>
+<button id="deselectAllBtn">☐ BỎ CHỌN</button>
+<button id="downloadSelectedBtn">📦 TẢI NHIỀU ĐÃ CHỌN (ZIP)</button>
+<button id="downloadAllZipBtn">📦 DOWNLOAD ALL (ZIP toàn bộ)</button>
+</div>
+</div>
+<div class="link-scroll" id="queueList"></div>
+<div style="margin-top:10px;font-size:11px;color:#6a6">✅ Mỗi link có nút tải riêng (💾 .txt) - nhẹ máy</div>
+</div>
+
+<div class="preview-area">
+<div style="margin-bottom:4px">📄 NỘI DUNG (click "xem" hoặc dump mới)</div>
+<pre id="previewBox" class="preview">// nhập link → DUMP\n// queue hiển thị checkbox để chọn nhiều link tải zip\n// nút tải riêng từng cái nằm cạnh mỗi link</pre>
+</div>
+<div class="status" id="statusMsg">⚡ sẵn sàng | download all (zip) + chọn nhiều + tải riêng từng link</div>
+</div>
+
+<script>
+// store
+let queue = []; // { id, url, content, timestamp, size }
+
+// render queue + checkbox + nút riêng
+function renderQueue() {
+    const container = document.getElementById('queueList');
+    const countSpan = document.getElementById('queueCount');
+    if(!queue.length){
+        container.innerHTML = '<div style="color:#4a6a4a;padding:12px">∅ queue rỗng. thêm link bằng DUMP</div>';
+        countSpan.innerText = '0';
+        return;
+    }
+    let html = '';
+    for(let i=0; i<queue.length; i++){
+        const item = queue[i];
+        const shortUrl = item.url.length > 65 ? item.url.slice(0,62)+'…' : item.url;
+        const sizeShow = item.content ? (item.content.length > 1024 ? (item.content.length/1024).toFixed(1)+'KB' : item.content.length+'B') : '?';
+        html += `<div class="link-item" data-idx="${i}">
+            <div class="link-check"><input type="checkbox" class="linkCheckbox" data-idx="${i}" id="chk_${i}"></div>
+            <div class="link-url">🌐 ${shortUrl}</div>
+            <div class="link-size">📦 ${sizeShow}</div>
+            <div class="link-buttons">
+                <button class="viewSingleBtn" data-idx="${i}">👁 xem</button>
+                <button class="downloadSingleBtn" data-idx="${i}">💾 tải .txt</button>
+                <button class="redumpSingleBtn" data-idx="${i}">🔄 dump lại</button>
+                <button class="deleteSingleBtn" data-idx="${i}">✖ xóa</button>
+            </div>
+        </div>`;
+    }
+    container.innerHTML = html;
+    countSpan.innerText = queue.length;
+    
+    // gắn sự kiện cho checkbox (không cần làm gì thêm, chỉ để lấy trạng thái)
+    // xem nội dung
+    document.querySelectorAll('.viewSingleBtn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const idx = parseInt(btn.getAttribute('data-idx'));
+            if(queue[idx] && queue[idx].content){
+                document.getElementById('previewBox').innerText = queue[idx].content;
+                updateStatus(`đang xem: ${queue[idx].url}`);
+            } else if(queue[idx]){
+                document.getElementById('previewBox').innerText = `// chưa có nội dung. bấm dump lại.`;
+            }
+        });
+    });
+    // tải riêng từng cái (download single)
+    document.querySelectorAll('.downloadSingleBtn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const idx = parseInt(btn.getAttribute('data-idx'));
+            const item = queue[idx];
+            if(item && item.content){
+                const blob = new Blob([item.content], {type: 'text/plain'});
+                const a = document.createElement('a');
+                const filename = `dump_${item.id}_${Date.now()}.txt`;
+                a.download = filename;
+                a.href = URL.createObjectURL(blob);
+                a.click();
+                URL.revokeObjectURL(a.href);
+                updateStatus(`✅ tải: ${filename} (${item.content.length} bytes)`);
+            } else updateStatus(`❌ không có nội dung`);
+        });
+    });
+    // dump lại
+    document.querySelectorAll('.redumpSingleBtn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            const idx = parseInt(btn.getAttribute('data-idx'));
+            const url = queue[idx].url;
+            updateStatus(`⏳ dump lại: ${url}`);
+            try{
+                const newContent = await fetchWithProxy(url);
+                queue[idx].content = newContent;
+                queue[idx].size = newContent.length;
+                queue[idx].timestamp = Date.now();
+                renderQueue();
+                document.getElementById('previewBox').innerText = newContent;
+                updateStatus(`✅ dump lại xong: ${url} (${newContent.length} bytes)`);
+            } catch(err){
+                updateStatus(`❌ lỗi: ${err.message}`);
+                queue[idx].content = `// ERROR: ${err.message}`;
+                renderQueue();
+            }
+        });
+    });
+    // xóa từng link
+    document.querySelectorAll('.deleteSingleBtn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const idx = parseInt(btn.getAttribute('data-idx'));
+            queue.splice(idx,1);
+            renderQueue();
+            if(queue.length===0) document.getElementById('previewBox').innerText = '// queue rỗng.';
+            updateStatus('đã xóa 1 link');
+        });
+    });
+}
+
+// lấy danh sách index đang được check
+function getSelectedIndices(){
+    const checkboxes = document.querySelectorAll('.linkCheckbox');
+    const selected = [];
+    checkboxes.forEach(cb => {
+        if(cb.checked){
+            const idx = parseInt(cb.getAttribute('data-idx'));
+            if(!isNaN(idx)) selected.push(idx);
+        }
+    });
+    return selected;
+}
+
+// chọn tất cả
+function selectAll(){
+    document.querySelectorAll('.linkCheckbox').forEach(cb => cb.checked = true);
+    updateStatus('đã chọn tất cả link');
+}
+function deselectAll(){
+    document.querySelectorAll('.linkCheckbox').forEach(cb => cb.checked = false);
+    updateStatus('bỏ chọn tất cả');
+}
+
+// tải những link đã chọn (ZIP)
+async function downloadSelectedAsZip(){
+    const indices = getSelectedIndices();
+    if(indices.length === 0){
+        updateStatus('chưa chọn link nào');
+        return;
+    }
+    const itemsToDownload = indices.map(i => queue[i]).filter(item => item && item.content && item.content.length > 0);
+    if(itemsToDownload.length === 0){
+        updateStatus('các link được chọn không có nội dung');
+        return;
+    }
+    if(typeof JSZip === 'undefined'){
+        updateStatus('⏳ tải thư viện zip...');
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+        script.onload = () => downloadSelectedAsZip();
+        document.head.appendChild(script);
+        return;
+    }
+    const zip = new JSZip();
+    for(let item of itemsToDownload){
+        const safeName = `selected_${item.id}_${item.url.replace(/[^a-z0-9]/gi,'_').slice(0,40)}.txt`;
+        zip.file(safeName, item.content);
+    }
+    const blob = await zip.generateAsync({type:'blob'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `selected_dumps_${Date.now()}.zip`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    updateStatus(`✅ tải thành công ${itemsToDownload.length} link đã chọn (zip)`);
+}
+
+// download all (toàn bộ queue) zip
+async function downloadAllQueueZip(){
+    if(queue.length === 0){
+        updateStatus('queue rỗng');
+        return;
+    }
+    const validItems = queue.filter(item => item.content && item.content.length > 0);
+    if(validItems.length === 0){
+        updateStatus('không có nội dung hợp lệ');
+        return;
+    }
+    if(typeof JSZip === 'undefined'){
+        updateStatus('⏳ tải jszip...');
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+        script.onload = () => downloadAllQueueZip();
+        document.head.appendChild(script);
+        return;
+    }
+    const zip = new JSZip();
+    for(let item of validItems){
+        const filename = `all_${item.id}_${item.url.replace(/[^a-z0-9]/gi,'_').slice(0,35)}.txt`;
+        zip.file(filename, item.content);
+    }
+    const blob = await zip.generateAsync({type:'blob'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `all_queue_${Date.now()}.zip`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    updateStatus(`✅ tải all (${validItems.length} file) thành công`);
+}
+
+// fetch proxy
+async function fetchWithProxy(url){
+    const proxies = [
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+        `https://corsproxy.io/?${encodeURIComponent(url)}`,
+        `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`
+    ];
+    for(let p of proxies){
+        try{
+            const res = await fetch(p, { signal: AbortSignal.timeout(25000) });
+            if(res.ok) return await res.text();
+        }catch(e){ continue; }
+    }
+    if(url.includes('raw.githubusercontent.com') || url.includes('gist.githubusercontent')){
+        const r = await fetch(url);
+        if(r.ok) return await r.text();
+    }
+    throw new Error(`fetch thất bại: ${url}`);
+}
+
+// trích xuất link https://
+function extractUrls(str){
+    const regex = /https?:\/\/[^\s<>"']+/g;
+    const matches = str.match(regex);
+    if(!matches) return [];
+    const unique = [];
+    for(let m of matches) if(!unique.includes(m)) unique.push(m);
+    return unique;
+}
+
+// dump nhiều link (thêm vào queue)
+async function dumpMultipleLinks(urlsArray){
+    if(!urlsArray.length) throw new Error('không có link');
+    updateStatus(`🔥 dump ${urlsArray.length} link ...`);
+    const newItems = [];
+    for(let i=0;i<urlsArray.length;i++){
+        const u = urlsArray[i];
+        updateStatus(`⏳ [${i+1}/${urlsArray.length}] ${u}`);
+        try{
+            const content = await fetchWithProxy(u);
+            newItems.push({
+                id: Date.now() + i + Math.random(),
+                url: u,
+                content: content,
+                timestamp: Date.now(),
+                size: content.length
+            });
+            if(i === urlsArray.length-1) document.getElementById('previewBox').innerText = content;
+        } catch(err){
+            newItems.push({
+                id: Date.now() + i + Math.random(),
+                url: u,
+                content: `// FAIL: ${err.message}`,
+                timestamp: Date.now(),
+                size: 0
+            });
+        }
+    }
+    for(let it of newItems) queue.push(it);
+    renderQueue();
+    updateStatus(`✅ thêm ${newItems.length} link vào queue`);
+}
+
+// dump chính
+async function handleDump(){
+    const raw = document.getElementById('urlInput').value.trim();
+    if(!raw) { updateStatus('nhập link'); return; }
+    const allUrls = extractUrls(raw);
+    if(allUrls.length === 0){ updateStatus('không thấy https://'); return; }
+    if(allUrls.length === 1){
+        const singleUrl = allUrls[0];
+        updateStatus(`⏳ dumping: ${singleUrl}`);
+        try{
+            const content = await fetchWithProxy(singleUrl);
+            queue.unshift({
+                id: Date.now() + Math.random(),
+                url: singleUrl,
+                content: content,
+                timestamp: Date.now(),
+                size: content.length
+            });
+            renderQueue();
+            document.getElementById('previewBox').innerText = content;
+            updateStatus(`✅ dump xong: ${singleUrl} (${content.length} bytes)`);
+        } catch(err){
+            updateStatus(`❌ lỗi: ${err.message}`);
+            queue.unshift({ id: Date.now(), url: singleUrl, content: `// lỗi: ${err.message}`, timestamp: Date.now(), size: 0 });
+            renderQueue();
+            document.getElementById('previewBox').innerText = `// lỗi: ${err.message}`;
+        }
+    } else {
+        await dumpMultipleLinks(allUrls);
+    }
+}
+
+function clearPreview(){
+    document.getElementById('previewBox').innerText = '// preview cleared.';
+    updateStatus('clear preview');
+}
+function resetQueue(){
+    if(queue.length && confirm(`reset ${queue.length} link?`)){
+        queue = [];
+        renderQueue();
+        document.getElementById('previewBox').innerText = '// queue reset.';
+        updateStatus('reset toàn bộ queue');
+    } else if(!queue.length) updateStatus('queue rỗng');
+}
+function updateStatus(msg){
+    const st = document.getElementById('statusMsg');
+    st.innerHTML = `⚡ ${msg}`;
+    setTimeout(()=>{
+        if(document.getElementById('statusMsg')) st.innerHTML = `⚡ sẵn sàng | download all (zip) | chọn nhiều zip | tải riêng từng link`;
+    }, 4000);
+}
+
+// events
+document.getElementById('dumpBtn').addEventListener('click', handleDump);
+document.getElementById('clearPreviewBtn').addEventListener('click', clearPreview);
+document.getElementById('resetQueueBtn').addEventListener('click', resetQueue);
+document.getElementById('selectAllBtn').addEventListener('click', selectAll);
+document.getElementById('deselectAllBtn').addEventListener('click', deselectAll);
+document.getElementById('downloadSelectedBtn').addEventListener('click', downloadSelectedAsZip);
+document.getElementById('downloadAllZipBtn').addEventListener('click', downloadAllQueueZip);
+
+// demo mẫu 2 link
+setTimeout(()=>{
+    if(queue.length === 0){
+        queue.push({ id: 771, url: 'https://example.com', content: '<html>demo1</html>', timestamp: Date.now(), size: 18 });
+        queue.push({ id: 772, url: 'https://raw.githubusercontent.com/jquery/jquery/main/README.md', content: '# jQuery readme demo', timestamp: Date.now(), size: 24 });
+        renderQueue();
+        document.getElementById('previewBox').innerText = '// sẵn 2 link demo. có checkbox chọn nhiều + nút tải riêng từng cái.';
+        updateStatus('demo queue có sẵn');
+    }
+}, 100);
+</script>
+</body>
+                                                             </html>
